@@ -86,7 +86,8 @@ python src/app.py --host 0.0.0.0 --port 8000 --https --open
 launch_app.bat --host 0.0.0.0 --port 8000 --https
 ```
 
-![Live White Frosted AI Studio Dashboard](docs/img/studio_dashboard.png)
+
+
 
 *Additional verified captures:* [3D Pydeck Columns (`map_3d_columns.png`)](docs/img/map_3d_columns.png) | [Phone HTTPS Capture (`mobile_capture.png`)](docs/img/mobile_capture.png) | [Printable Work-Order Report (`work_order_report.png`)](docs/img/work_order_report.png)
 
