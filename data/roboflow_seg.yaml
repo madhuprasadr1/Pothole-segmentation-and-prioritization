@@ -1,0 +1,7 @@
+path: c:/Users/TARUN/Downloads/pothole_project/pothole_project/data/roboflow_seg.yaml
+# Clean YAML for Roboflow Pothole_Image_Segmentation_Datasets (polygons only, broken test: path removed)
+path: C:/Users/TARUN/Downloads/pothole_project/pothole_project/data/raw/Pothole_Image_Segmentation_Datasets
+train: train/images
+val: valid/images
+names:
+  0: pothole

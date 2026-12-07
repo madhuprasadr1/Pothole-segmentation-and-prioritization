@@ -1,0 +1,1684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RoadSense AI &mdash; Pothole Segmentation &amp; 3D Prioritization</title>
+  <style>
+    :root {
+      --bg-base: #f4f7fb;
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-solid: #ffffff;
+      --surface-2: #f8fafc;
+      --surface-3: #f1f5f9;
+      --border: rgba(148, 163, 184, 0.34);
+      --border-strong: rgba(100, 116, 139, 0.38);
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-2: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+      --purple: #7c3aed;
+      --shadow-3d:
+        0 18px 40px -14px rgba(15, 23, 42, 0.12),
+        0 4px 12px -2px rgba(15, 23, 42, 0.05),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      --shadow-lift:
+        0 22px 46px -12px rgba(37, 99, 235, 0.16),
+        0 6px 16px -4px rgba(15, 23, 42, 0.08);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+      background-color: var(--bg-base);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Fixed scenic road backdrop + luminous frosted white glass veil */
+    .bg-photo {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background: url("/static/hero-bg.webp") center center / cover no-repeat;
+      transform: scale(1.02);
+      filter: saturate(0.88) contrast(0.96);
+    }
+    .bg-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(
+        180deg,
+        rgba(248, 250, 252, 0.78) 0%,
+        rgba(241, 245, 249, 0.86) 50%,
+        rgba(248, 250, 252, 0.92) 100%
+      );
+      backdrop-filter: blur(5px);
+    }
+
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Whole-window drag & drop overlay */
+    .win-drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(12px);
+      border: 4px dashed var(--accent);
+      padding: 24px;
+    }
+    .win-drop-overlay.active { display: flex; }
+    .win-drop-box {
+      text-align: center;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 40px 52px;
+      box-shadow: 0 30px 70px rgba(37, 99, 235, 0.22);
+      transform: translateY(-4px);
+    }
+    .win-drop-box h2 { margin: 14px 0 4px; font-size: 1.45rem; letter-spacing: -0.02em; }
+    .win-drop-box p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+    /* Top Navigation Bar */
+    header.topbar {
+      position: relative;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.30), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 1.06rem; font-weight: 750; letter-spacing: -0.02em; color: var(--text); }
+    .brand p { margin: 1px 0 0; font-size: 0.76rem; color: var(--muted); }
+    .top-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 650;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .pill.gps-real { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+    .pill.gps-sim { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+    .dot.live { background: var(--green); box-shadow: 0 0 8px rgba(22, 163, 74, 0.55); }
+    .dot.busy { background: var(--amber); box-shadow: 0 0 8px rgba(217, 119, 6, 0.55); }
+    .dot.err { background: var(--red); box-shadow: 0 0 8px rgba(220, 38, 38, 0.55); }
+
+    /* Main Workspace Shell */
+    main.page {
+      max-width: 1620px;
+      margin: 0 auto;
+      padding: 18px 22px 34px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      outline: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-3d);
+      transition: box-shadow 0.2s ease;
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 0.92rem;
+      font-weight: 750;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-tag {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent-2);
+    }
+
+    /* Row 1: Full-Width Real-Time AI Output Stage */
+    .io-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    /* Source Tabs */
+    .src-tabs {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--surface-3);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .src-tabs button {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 7px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .src-tabs button.active {
+      background: var(--surface-solid);
+      color: var(--accent-2);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .tab-pane { display: none; margin-bottom: 10px; }
+    .tab-pane.active { display: block; }
+
+    /* Big Upload Icon & Drop Zone */
+    .source-card {
+      padding: 14px 18px;
+    }
+    .source-row {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+      align-items: center;
+    }
+    @media (max-width: 1024px) { .source-row { grid-template-columns: 1fr; } }
+    .drop-zone {
+      border: 2px dashed rgba(37, 99, 235, 0.36);
+      border-radius: 14px;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      text-align: left;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(239, 246, 255, 0.78));
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      margin-bottom: 0;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(239, 246, 255, 0.96);
+      box-shadow: var(--shadow-lift);
+      transform: translateY(-2px);
+    }
+    .upload-icon-3d {
+      width: 72px;
+      height: 72px;
+      flex-shrink: 0;
+      margin: 0;
+      border-radius: 20px;
+      background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow:
+        0 14px 26px -6px rgba(37, 99, 235, 0.42),
+        0 4px 10px rgba(37, 99, 235, 0.25),
+        inset 0 2px 2px rgba(255, 255, 255, 0.45);
+      transform: perspective(500px) rotateX(6deg);
+      transition: transform 0.2s ease;
+    }
+    .drop-zone:hover .upload-icon-3d {
+      transform: perspective(500px) rotateX(0deg) scale(1.06);
+    }
+    .drop-title { font-size: 0.98rem; font-weight: 750; color: var(--text); margin-bottom: 3px; }
+    .drop-sub { font-size: 0.78rem; color: var(--muted); }
+
+    /* Full-Screen Scaled Output Viewport */
+    .media-stage {
+      position: relative;
+      width: 100%;
+      height: clamp(460px, 74vh, 880px);
+      border-radius: 13px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.22);
+    }
+    .media-stage:fullscreen {
+      width: 100vw;
+      height: 100vh;
+      border-radius: 0;
+      border: none;
+    }
+    .media-stage img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+    .stage-empty {
+      text-align: center;
+      padding: 24px;
+      color: #cbd5e1;
+      font-size: 0.88rem;
+      max-width: 440px;
+    }
+    .stage-empty strong { color: #ffffff; }
+
+    .progress-bar-wrap {
+      margin-top: 10px;
+      background: var(--surface-3);
+      border-radius: 999px;
+      height: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #3b82f6, #16a34a);
+      transition: width 0.2s ease;
+    }
+
+    /* Buttons & Inputs */
+    button, a.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--text-2);
+      padding: 7px 13px;
+      border-radius: 9px;
+      font-size: 0.79rem;
+      font-weight: 650;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      box-shadow: 0 2px 5px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    button:hover, a.btn:hover {
+      background: #f8fafc;
+      border-color: var(--accent);
+      color: var(--text);
+      transform: translateY(-1px);
+      box-shadow: 0 5px 12px rgba(15, 23, 42, 0.08);
+    }
+    button.primary, a.btn.primary {
+      background: linear-gradient(145deg, #3b82f6, #2563eb);
+      border-color: #1d4ed8;
+      color: #ffffff;
+      box-shadow: 0 8px 18px -4px rgba(37, 99, 235, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    button.primary:hover, a.btn.primary:hover {
+      background: linear-gradient(145deg, #2563eb, #1d4ed8);
+      color: #ffffff;
+    }
+    button.danger {
+      background: #fef2f2;
+      border-color: #fecaca;
+      color: #b91c1c;
+    }
+    button.danger:hover { background: #fee2e2; border-color: #f87171; }
+    button:disabled, a.btn.disabled { opacity: 0.45; pointer-events: none; transform: none; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+    select, input[type="number"], input[type="text"], input[type="range"] {
+      background: var(--surface-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 0.81rem;
+      width: 100%;
+    }
+    input[type="file"] { font-size: 0.78rem; color: var(--text-2); }
+
+    /* Row 2: Separate Geo DB Table & Separate 3D Pydeck Map */
+    .geo-grid {
+      display: grid;
+      grid-template-columns: minmax(380px, 1fr) minmax(460px, 1.25fr);
+      gap: 18px;
+    }
+    @media (max-width: 1120px) {
+      .geo-grid { grid-template-columns: 1fr; }
+    }
+
+    .map-frame-wrap {
+      height: 520px;
+      border-radius: 13px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #eef2f7;
+      box-shadow: inset 0 1px 4px rgba(15, 23, 42, 0.08);
+    }
+    .map-frame-wrap iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    .queue-tabs { display: flex; gap: 6px; }
+    .queue-tabs button { padding: 5px 11px; font-size: 0.75rem; }
+    .queue-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .table-wrap {
+      height: 410px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: var(--surface-solid);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid #f1f5f9; }
+    th {
+      position: sticky;
+      top: 0;
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      user-select: none;
+      border-bottom: 1px solid var(--border);
+    }
+    th:hover { color: var(--text); }
+    tbody tr.clickable { cursor: pointer; transition: background 0.12s; }
+    tbody tr.clickable:hover td { background: #eff6ff; }
+
+    .tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.73rem; background: var(--surface-3); border: 1px solid var(--border); color: var(--text-2); }
+    .tag.p1 { color: #b91c1c; background: #fee2e2; border-color: #fecaca; }
+    .tag.p2 { color: #b45309; background: #fef3c7; border-color: #fde68a; }
+    .tag.p3 { color: #15803d; background: #dcfce7; border-color: #bbf7d0; }
+    .tag.sim { color: #6d28d9; background: #f3e8ff; border-color: #ddd6fe; }
+    .sev-high { color: #b91c1c; font-weight: 700; }
+    .sev-medium { color: #b45309; font-weight: 700; }
+    .sev-low { color: #15803d; font-weight: 700; }
+
+    /* Row 3: Telemetry, Status & Calibration Settings Below */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 1180px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 12px 14px;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.04), inset 0 1px 0 #ffffff;
+      transition: transform 0.15s ease;
+    }
+    .kpi:hover { transform: translateY(-2px); }
+    .kpi .k-lbl { font-size: 0.69rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .kpi .k-val { font-size: 1.32rem; font-weight: 800; margin-top: 3px; color: var(--text); font-variant-numeric: tabular-nums; }
+    .kpi .k-sub { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 1fr;
+      gap: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    @media (max-width: 1024px) { .settings-grid { grid-template-columns: 1fr; } }
+    .sub-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .sub-box h3 { margin: 0 0 10px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+    .status-footer {
+      margin-top: 12px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.77rem;
+      color: var(--text-2);
+    }
+
+    /* QR Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      width: 400px;
+      max-width: 100%;
+      box-shadow: 0 28px 60px rgba(15, 23, 42, 0.24);
+    }
+    .qr-box {
+      background: #ffffff;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 220px;
+      height: 220px;
+      margin: 12px auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qr-box img { width: 100%; height: 100%; object-fit: contain; }
+
+    #toastBox {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 340px;
+    }
+    .toast {
+      background: var(--surface-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 13px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    }
+    .toast.err { border-left-color: var(--red); }
+    .toast.ok { border-left-color: var(--green); }
+  </style>
+</head>
+<body>
+  <div class="bg-photo" aria-hidden="true"></div>
+  <div class="bg-scrim" aria-hidden="true"></div>
+
+  <!-- Whole-Window Drop Veil -->
+  <div class="win-drop-overlay" id="winDropOverlay" aria-hidden="true">
+    <div class="win-drop-box">
+      <div class="upload-icon-3d" style="width:92px;height:92px;border-radius:26px;">
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <h2>Drop Road Video Anywhere</h2>
+      <p>Release to start real-time pothole segmentation, ByteTrack tracking &amp; 3D priority mapping</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+          <path d="M2 17l10 5 10-5"/>
+          <path d="M2 12l10 5 10-5"/>
+        </svg>
+      </div>
+      <div>
+        <h1>RoadSense AI &mdash; Pothole Segmentation &amp; Repair Prioritization</h1>
+        <p>YOLO26-seg + ByteTrack + Depth-Distilled Severity &bull; Safe Journeys After Monsoon</p>
+      </div>
+    </div>
+    <div class="top-badges">
+      <span class="pill" id="hwBadge">Checking GPU...</span>
+      <span class="pill" id="sourceBadge">Source: Idle</span>
+      <span class="pill gps-real" id="gpsModeBadge">REAL GPS</span>
+      <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></span>
+      <button type="button" class="primary" id="btnConnectPhone">Connect Phone (QR)</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- Whole-Page Upload & Capture Bar -->
+    <section class="card source-card" aria-label="Video Upload and Live Sources">
+      <div class="source-row">
+        <div class="drop-zone" id="dropZone" tabindex="0" role="button" aria-label="Drag and drop road video anywhere on page or click to browse">
+          <input type="file" id="fileInput" accept="video/*,.mp4,.avi,.mov,.mkv,.webm" hidden />
+          <div class="upload-icon-3d">
+            <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+          </div>
+          <div>
+            <div class="drop-title">Drag &amp; Drop Any Road Video Here (or anywhere in this window)</div>
+            <div class="drop-sub">MP4 / AVI / MOV / MKV / WEBM &mdash; click to browse or drop straight onto the page</div>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <span class="section-tag">Capture Source</span>
+            <div class="src-tabs" role="tablist" aria-label="Capture source modes">
+              <button type="button" class="active" data-tab="demo" role="tab">Demos</button>
+              <button type="button" data-tab="webcam" role="tab">Webcam</button>
+              <button type="button" data-tab="phone" role="tab">Phone</button>
+            </div>
+          </div>
+
+          <div class="tab-pane active" id="tab-demo" style="margin-bottom:0;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:0.76rem;color:var(--text-2);font-weight:600;margin-bottom:7px;cursor:pointer;">
+              <input type="checkbox" id="chkSampleSimRoute" checked /> Attach demo simulated GPS corridor for Sample Video
+            </label>
+            <div class="btn-row" style="margin-top:0;">
+              <button type="button" class="primary" id="btnSample">Run Sample Road Video</button>
+              <button type="button" id="btnProto">Run Prototype Corridor Sim</button>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-webcam" style="margin-bottom:0;">
+            <div class="btn-row" style="margin-top:0;">
+              <button type="button" class="primary" id="btnWebcam">Start Live Webcam #0</button>
+              <span style="font-size:0.74rem;color:var(--muted);">Configure GPS / Route mode in Settings below.</span>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="tab-phone" style="margin-bottom:0;">
+            <div class="btn-row" style="margin-top:0;justify-content:space-between;">
+              <span style="font-size:0.76rem;color:var(--text-2);">Mobile page: <a href="/mobile" target="_blank" style="color:var(--accent-2);font-weight:700;">/mobile</a></span>
+              <button type="button" class="primary" id="btnShowQr">Show QR</button>
+            </div>
+            <div class="btn-row" style="margin-top:6px;">
+              <select id="phoneSessionSel" style="flex:1;"><option value="">No live phone streams yet...</option></select>
+              <button type="button" id="btnWatchPhone" disabled>Watch</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROW 1: Full-Width Real-Time AI Output -->
+    <section class="io-grid" aria-label="Real-Time AI Output Video Stage">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="section-tag">Output</span> Real-Time AI Segmentation &amp; Severity</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;" id="outputHeadChips">
+            <span class="tag" id="outFpsChip">0.0 FPS</span>
+            <span class="tag" id="outMsChip">0.0 ms</span>
+            <button type="button" id="btnFullscreen" title="Toggle fullscreen output view">Fullscreen</button>
+          </div>
+        </div>
+
+        <div class="media-stage" id="outputStage" title="Double-click to toggle fullscreen">
+          <img id="liveStream" alt="Real-time AI pothole segmentation output" />
+          <div class="stage-empty" id="placeholder">
+            <strong>AI Detection Output</strong><br/>
+            Segmented polygon masks, persistent BoT-SORT IDs, and severity tiers appear here in real time.
+          </div>
+        </div>
+
+        <div class="progress-bar-wrap" title="Processing progress">
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+
+        <div class="btn-row" style="justify-content:space-between;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="danger" id="btnStop" disabled>Stop Stream</button>
+            <a class="btn disabled" id="dlCsv" download>priority_report.csv</a>
+            <a class="btn disabled" id="dlJson" download>summary.json</a>
+            <a class="btn disabled" id="dlVideo" download>annotated.mp4</a>
+          </div>
+          <span style="font-size:0.74rem;color:var(--muted);" id="outputSourceLabel">Waiting for video drop, sample stream, webcam, or phone camera</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROW 2: Separate Ranked Geo DB & Interactive 3D Map -->
+    <section class="geo-grid" aria-label="Geo Database and 3D Map">
+      <!-- Left: Ranked Database -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="section-tag">Database</span> Repair Priority Queue</h2>
+          <div class="queue-tabs">
+            <button type="button" class="active" id="btnQueueGeo">Ranked Map DB</button>
+            <button type="button" id="btnQueueJob">Active Video Tracks</button>
+          </div>
+        </div>
+
+        <div class="btn-row" id="summaryStrip" style="margin:0 0 10px;">
+          <span class="tag p1">P1 (&ge;70): 0</span>
+          <span class="tag p2">P2 (45-69): 0</span>
+          <span class="tag p3">P3 (&lt;45): 0</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-sort="rank">#</th>
+                <th data-sort="band">Band</th>
+                <th data-sort="score">Score &#9662;</th>
+                <th data-sort="severity">Severity</th>
+                <th data-sort="obs">Obs</th>
+                <th data-sort="area">Area%</th>
+                <th data-sort="time">When</th>
+              </tr>
+            </thead>
+            <tbody id="rankBody">
+              <tr><td colspan="7" style="color:var(--muted);text-align:center;padding:28px;">Waiting for detections...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="btn-row" style="justify-content:space-between;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn" href="/api/potholes.geojson" download>Export GeoJSON</a>
+            <a class="btn" href="/api/potholes.csv" download>Export CSV</a>
+            <a class="btn primary" href="/api/work-order.html" target="_blank" rel="noopener">Printable Work-Order Report</a>
+          </div>
+          <button type="button" class="danger" id="btnResetDb" title="Clear persistent Geo DB">Reset Map DB</button>
+        </div>
+      </div>
+
+      <!-- Right: Separate Interactive 3D Map -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="section-tag">3D Map</span> Interactive Pydeck Road Hazard Map</h2>
+          <span style="font-size:0.75rem;color:var(--muted);">Click any row on the left to fly-to &amp; inspect</span>
+        </div>
+        <div class="map-frame-wrap">
+          <iframe id="mapFrame" src="/map?embed=1&theme=light" title="Interactive 3D Pothole Map"></iframe>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROW 3: Telemetry, Status & Pipeline Controls Below -->
+    <section class="card" aria-label="System Status, Metrics and Calibration">
+      <div class="card-head">
+        <h2 class="card-title"><span class="section-tag">Telemetry &amp; Controls</span> Live Status, Metrics &amp; Calibration</h2>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi">
+          <div class="k-lbl">Map Potholes</div>
+          <div class="k-val" id="kpiTotal">0</div>
+          <div class="k-sub" id="kpiSessionNew">0 in active job</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Urgent P1</div>
+          <div class="k-val" id="kpiP1" style="color:#dc2626;">0</div>
+          <div class="k-sub" id="kpiBandsSub">P2: 0 &bull; P3: 0</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Live Speed</div>
+          <div class="k-val" id="kpiFps">0.0 FPS</div>
+          <div class="k-sub" id="kpiMs">0.0 ms model</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">E2E Latency</div>
+          <div class="k-val" id="kpiProcMs">0 ms</div>
+          <div class="k-sub" id="kpiFrames">0 frames</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Km Mapped</div>
+          <div class="k-val" id="kpiKm">0.00 km</div>
+          <div class="k-sub" id="kpiObsTotal">0 observations</div>
+        </div>
+        <div class="kpi">
+          <div class="k-lbl">Merged Dupes</div>
+          <div class="k-val" id="kpiMerged">0</div>
+          <div class="k-sub" id="kpiFiltered">0 oversized filtered</div>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <!-- Detection & Priority -->
+        <div class="sub-box">
+          <h3>Detection &amp; Priority Weights</h3>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <label class="field">
+              Camera Preset
+              <select id="cameraPreset">
+                <option value="dashcam" selected>Dashcam (ROI 15%)</option>
+                <option value="close">Full Frame / Webcam (0%)</option>
+              </select>
+            </label>
+            <label class="field">
+              Detection Sensitivity
+              <select id="detProfile">
+                <option value="hybrid" selected>Hybrid + Horizon Zoom (All Potholes)</option>
+                <option value="high">High Recall Single-Pass (960px, Fast)</option>
+                <option value="max">Max Sensitivity + Zoom (1280px, 1fr)</option>
+                <option value="poly">Organic Polygons Only (poly100)</option>
+                <option value="fast">Fast Stream (640px)</option>
+              </select>
+            </label>
+            <label class="field">
+              Road Class (Exposure)
+              <select id="roadClass">
+                <option value="highway">Highway (1.00)</option>
+                <option value="arterial" selected>Arterial (0.80)</option>
+                <option value="collector">Collector (0.65)</option>
+                <option value="local">Local (0.50)</option>
+                <option value="lane">Lane (0.30)</option>
+              </select>
+            </label>
+            <label class="field">
+              Resolution / Confirm Frames
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+                <select id="imgszSelect" title="YOLO input width (px)">
+                  <option value="640">640px</option>
+                  <option value="800">800px</option>
+                  <option value="960" selected>960px</option>
+                  <option value="1280">1280px</option>
+                </select>
+                <select id="minFramesSelect" title="Frames required before logging to DB">
+                  <option value="1">1 fr</option>
+                  <option value="2" selected>2 fr</option>
+                  <option value="3">3 fr</option>
+                </select>
+              </div>
+            </label>
+          </div>
+          <label class="field">
+            Confidence Threshold: <span id="confVal">0.18</span>
+            <input type="range" id="confSlider" min="0.10" max="0.70" step="0.02" value="0.18" />
+          </label>
+        </div>
+
+        <!-- Pinhole Geo-Projection & Deduplication -->
+        <div class="sub-box">
+          <h3>Pinhole Geometry &amp; Geo-Merge</h3>
+          <div class="grid-3">
+            <label class="field">Height (m)<input type="number" id="camHeight" step="0.1" min="0.4" max="3.5" value="1.2" /></label>
+            <label class="field">Pitch (deg)<input type="number" id="camPitch" step="1" min="0" max="45" value="12" /></label>
+            <label class="field">HFOV (deg)<input type="number" id="camHfov" step="1" min="30" max="140" value="70" /></label>
+            <label class="field">Merge R (m)<input type="number" id="mergeRadius" step="0.5" min="1" max="20" value="5.0" /></label>
+            <label class="field">ROI Top<input type="number" id="roiTop" step="0.05" min="0" max="0.8" value="0.15" /></label>
+            <label style="display:flex;align-items:center;gap:5px;font-size:0.74rem;color:var(--text-2);margin-top:18px;font-weight:600;">
+              <input type="checkbox" id="privacyBlur" /> Privacy blur
+            </label>
+          </div>
+        </div>
+
+        <!-- GNSS & Simulated Route Options -->
+        <div class="sub-box">
+          <h3>GNSS Track &amp; Webcam GPS Mode</h3>
+          <div class="grid-2" style="margin-bottom:8px;">
+            <label class="field">
+              Webcam GPS Mode
+              <select id="webcamGpsMode">
+                <option value="browser">Real Browser GPS</option>
+                <option value="simulate">Simulated Drive (Route)</option>
+                <option value="static">Static Map Point</option>
+              </select>
+            </label>
+            <label class="field">
+              Optional GNSS Track (.csv / .gpx)
+              <input type="file" id="routeFileInput" accept=".csv,.gpx" />
+            </label>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--text-2);cursor:pointer;">
+            <input type="checkbox" id="chkSimOnVideo" /> Attach drawn/demo simulated route if uploaded video has no GNSS CSV
+          </label>
+
+          <div id="webcamSimBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+            <label class="field">
+              Simulated Speed: <span id="simSpeedVal">8</span> m/s
+              <input type="range" id="simSpeed" min="1" max="20" step="1" value="8" />
+            </label>
+            <div class="btn-row">
+              <button type="button" id="btnDrawRoute">Draw Route on Map</button>
+              <button type="button" id="btnLoadDemoRoute">Demo Route</button>
+              <button type="button" id="btnClearRoute">Clear</button>
+            </div>
+            <div style="font-size:0.72rem;color:var(--purple);font-weight:600;margin-top:4px;" id="routeSummary">No route points yet.</div>
+          </div>
+
+          <div id="webcamStaticBox" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+            <div class="grid-2" style="margin-bottom:6px;">
+              <label class="field">Latitude<input type="number" id="staticLat" step="0.00001" value="12.97160" /></label>
+              <label class="field">Longitude<input type="number" id="staticLon" step="0.00001" value="77.59460" /></label>
+            </div>
+            <button type="button" id="btnPickPoint">Pick Static Point on Map</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="status-footer">
+        <span id="jobMeta">No active job. Drop a video anywhere in the window or choose a live camera source.</span>
+        <span style="color:var(--muted);">Green = Low (&lt;24 mm), Amber = Medium (24–39 mm), Red = High (&ge;39 mm)</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- Connect Phone QR Modal -->
+  <div class="modal-backdrop" id="qrModal" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+    <div class="modal-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 id="qrModalTitle" style="margin:0;font-size:1rem;">Connect Phone Camera</h3>
+        <button type="button" id="btnCloseQr" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="qr-box"><img id="qrImg" alt="Scan QR to open mobile capture" /></div>
+      <label class="field">
+        Phone URL
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="qrUrlInput" readonly />
+          <button type="button" id="btnCopyQrUrl">Copy</button>
+        </div>
+      </label>
+      <div id="qrHint" style="font-size:0.76rem;color:var(--muted);line-height:1.45;margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <div id="toastBox" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const mapFrame = document.getElementById("mapFrame");
+      const dropZone = document.getElementById("dropZone");
+      const fileInput = document.getElementById("fileInput");
+      const winDropOverlay = document.getElementById("winDropOverlay");
+      const routeFileInput = document.getElementById("routeFileInput");
+      const cameraPreset = document.getElementById("cameraPreset");
+      const detProfile = document.getElementById("detProfile");
+      const imgszSelect = document.getElementById("imgszSelect");
+      const minFramesSelect = document.getElementById("minFramesSelect");
+      const roadClass = document.getElementById("roadClass");
+      const confSlider = document.getElementById("confSlider");
+      const confVal = document.getElementById("confVal");
+
+      const outputStage = document.getElementById("outputStage");
+      const outputSourceLabel = document.getElementById("outputSourceLabel");
+      const btnFullscreen = document.getElementById("btnFullscreen");
+      const liveStream = document.getElementById("liveStream");
+      const placeholder = document.getElementById("placeholder");
+
+      const statusDot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      const sourceBadge = document.getElementById("sourceBadge");
+      const gpsModeBadge = document.getElementById("gpsModeBadge");
+      const progressBar = document.getElementById("progressBar");
+      const jobMeta = document.getElementById("jobMeta");
+      const btnStop = document.getElementById("btnStop");
+
+      let activeJobId = null;
+      let activePhoneId = null;
+      let pollTimer = null;
+      let webcamGeoWatchId = null;
+      let stagedRouteId = null;
+      let drawnRoutePts = [];
+      let geoPotholes = [];
+      let jobTracks = [];
+      let queueMode = "geo";
+      let sortKey = "score";
+      let sortAsc = false;
+      let currentGpsMode = "real";
+      let dragCounter = 0;
+
+      const DEMO_CORRIDOR = [
+        [12.97160, 77.59460],
+        [12.97215, 77.59555],
+        [12.97265, 77.59650],
+        [12.97310, 77.59745],
+      ];
+
+      function toast(msg, kind = "info") {
+        const el = document.createElement("div");
+        el.className = `toast ${kind}`;
+        el.textContent = msg;
+        document.getElementById("toastBox").appendChild(el);
+        setTimeout(() => el.remove(), 4200);
+      }
+
+      function setGpsBadge(mode) {
+        currentGpsMode = mode === "simulated" ? "simulated" : "real";
+        if (currentGpsMode === "simulated") {
+          gpsModeBadge.textContent = "SIMULATED GPS";
+          gpsModeBadge.className = "pill gps-sim";
+        } else {
+          gpsModeBadge.textContent = "REAL GPS";
+          gpsModeBadge.className = "pill gps-real";
+        }
+      }
+
+      function toggleOutputFullscreen() {
+        if (!document.fullscreenElement) {
+          if (outputStage.requestFullscreen) {
+            outputStage.requestFullscreen().catch(() => {});
+          }
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+      btnFullscreen.addEventListener("click", toggleOutputFullscreen);
+      outputStage.addEventListener("dblclick", toggleOutputFullscreen);
+      document.addEventListener("fullscreenchange", () => {
+        btnFullscreen.textContent = document.fullscreenElement === outputStage ? "Exit Fullscreen" : "Fullscreen";
+      });
+
+      // Tabs
+      document.querySelectorAll(".src-tabs button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".src-tabs button").forEach(b => b.classList.remove("active"));
+          document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+          btn.classList.add("active");
+          document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+        });
+      });
+
+      confSlider.addEventListener("input", () => { confVal.textContent = Number(confSlider.value).toFixed(2); });
+      cameraPreset.addEventListener("change", () => {
+        document.getElementById("roiTop").value = cameraPreset.value === "close" ? "0" : "0.15";
+      });
+      detProfile.addEventListener("change", () => {
+        const p = detProfile.value;
+        const map = {
+          hybrid: { conf: "0.18", imgsz: "960",  minF: "2" },
+          high:   { conf: "0.18", imgsz: "960",  minF: "2" },
+          max:    { conf: "0.14", imgsz: "1280", minF: "1" },
+          poly:   { conf: "0.18", imgsz: "960",  minF: "2" },
+          fast:   { conf: "0.20", imgsz: "640",  minF: "2" },
+        }[p];
+        if (!map) return;
+        confSlider.value = map.conf;
+        confVal.textContent = map.conf;
+        imgszSelect.value = map.imgsz;
+        minFramesSelect.value = map.minF;
+      });
+      document.getElementById("simSpeed").addEventListener("input", e => {
+        document.getElementById("simSpeedVal").textContent = e.target.value;
+      });
+
+      const webcamGpsMode = document.getElementById("webcamGpsMode");
+      webcamGpsMode.addEventListener("change", () => {
+        const v = webcamGpsMode.value;
+        document.getElementById("webcamSimBox").style.display = v === "simulate" ? "block" : "none";
+        document.getElementById("webcamStaticBox").style.display = v === "static" ? "block" : "none";
+        setGpsBadge(v === "simulate" ? "simulated" : "real");
+        if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+          mapFrame.contentWindow.PotholeMap.setPickMode(null);
+        }
+      });
+
+      function updateRouteSummary() {
+        document.getElementById("routeSummary").textContent =
+          drawnRoutePts.length ? `${drawnRoutePts.length} waypoints ready (SIMULATED GPS)` : "No route points yet.";
+      }
+
+      document.getElementById("btnDrawRoute").addEventListener("click", () => {
+        drawnRoutePts = [];
+        updateRouteSummary();
+        if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+          mapFrame.contentWindow.PotholeMap.setPickMode("route", []);
+          toast("Click points along a road on the 3D map to define a simulated drive.", "ok");
+        }
+      });
+      document.getElementById("btnLoadDemoRoute").addEventListener("click", () => {
+        drawnRoutePts = DEMO_CORRIDOR.slice();
+        updateRouteSummary();
+        if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+          mapFrame.contentWindow.PotholeMap.setPickMode("route", drawnRoutePts.map(p => [p[1], p[0]]));
+        }
+        toast("Loaded 4-point demo corridor (SIMULATED GPS).", "ok");
+      });
+      document.getElementById("btnClearRoute").addEventListener("click", () => {
+        drawnRoutePts = [];
+        stagedRouteId = null;
+        updateRouteSummary();
+        if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+          mapFrame.contentWindow.PotholeMap.setPickMode(null);
+        }
+      });
+      document.getElementById("btnPickPoint").addEventListener("click", () => {
+        if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+          mapFrame.contentWindow.PotholeMap.setPickMode("point");
+          toast("Click on the 3D map to set the static camera location.");
+        }
+      });
+
+      window.addEventListener("message", (ev) => {
+        if (!ev.data) return;
+        if (ev.data.type === "map-pick") {
+          const { mode, lat, lon } = ev.data;
+          if (mode === "point") {
+            document.getElementById("staticLat").value = lat.toFixed(6);
+            document.getElementById("staticLon").value = lon.toFixed(6);
+            if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+              mapFrame.contentWindow.PotholeMap.setPickMode(null);
+            }
+            toast(`Static point set: ${lat.toFixed(5)}, ${lon.toFixed(5)}`, "ok");
+          } else if (mode === "route") {
+            drawnRoutePts.push([lat, lon]);
+            updateRouteSummary();
+          }
+        } else if (ev.data.type === "map-state" && ev.data.payload) {
+          applyGeoSnapshot(ev.data.payload);
+        }
+      });
+
+      async function loadSystemInfo() {
+        try {
+          const res = await fetch("/api/info");
+          const info = await res.json();
+          document.getElementById("hwBadge").textContent = `${info.device_label} | ${info.severity_mode}`;
+          document.getElementById("btnSample").disabled = !info.has_sample;
+          document.getElementById("btnProto").disabled = !info.has_proto;
+        } catch {
+          document.getElementById("hwBadge").textContent = "Server offline";
+          statusDot.className = "dot err";
+        }
+      }
+
+      async function refreshGeoSummary() {
+        try {
+          const res = await fetch("/api/potholes");
+          if (!res.ok) return;
+          const data = await res.json();
+          applyGeoSnapshot(data);
+        } catch {}
+      }
+
+      async function refreshSessions() {
+        try {
+          const res = await fetch("/api/sessions");
+          if (!res.ok) return;
+          const data = await res.json();
+          const sel = document.getElementById("phoneSessionSel");
+          const btnWatch = document.getElementById("btnWatchPhone");
+          const live = data.live_ingest || [];
+          const prev = sel.value;
+          if (!live.length) {
+            sel.innerHTML = '<option value="">No live phone streams yet...</option>';
+            btnWatch.disabled = true;
+          } else {
+            sel.innerHTML = live.map(s => `<option value="${s.session_id}">${s.label} (${s.fps} fps, ${s.frames_processed}f)</option>`).join("");
+            if (prev && live.some(s => s.session_id === prev)) sel.value = prev;
+            btnWatch.disabled = false;
+            if (!activeJobId && !activePhoneId) {
+              watchPhoneSession(live[0].session_id, live[0].label);
+            }
+            if (!activeJobId) {
+              const cur = live.find(s => s.session_id === activePhoneId) || live[0];
+              const fpsStr = `${Number(cur.fps || 0).toFixed(1)} FPS`;
+              const procStr = `${Number(cur.proc_ms || 0).toFixed(0)} ms`;
+              document.getElementById("kpiFps").textContent = fpsStr;
+              document.getElementById("outFpsChip").textContent = fpsStr;
+              document.getElementById("kpiMs").textContent = `${Number(cur.model_ms || 0).toFixed(1)} ms model`;
+              document.getElementById("outMsChip").textContent = `${Number(cur.model_ms || 0).toFixed(1)} ms`;
+              document.getElementById("kpiProcMs").textContent = procStr;
+              document.getElementById("kpiFrames").textContent = `${cur.frames_processed || 0} (live)`;
+              setGpsBadge(cur.gps_mode || "real");
+            }
+          }
+        } catch {}
+      }
+
+      function watchPhoneSession(sid, label) {
+        if (!sid) return;
+        activePhoneId = sid;
+        sourceBadge.textContent = `Phone: ${label || sid}`;
+        outputSourceLabel.textContent = `Live remote phone stream: ${label || sid}`;
+        statusDot.className = "dot live";
+        statusText.textContent = `Live Phone (${sid})`;
+        placeholder.style.display = "none";
+        liveStream.style.display = "block";
+        liveStream.src = `/stream/${encodeURIComponent(sid)}?t=${Date.now()}`;
+      }
+
+      document.getElementById("btnWatchPhone").addEventListener("click", () => {
+        const sel = document.getElementById("phoneSessionSel");
+        if (sel.value) watchPhoneSession(sel.value, sel.options[sel.selectedIndex].textContent);
+      });
+
+      function applyGeoSnapshot(data) {
+        const st = data.stats || {};
+        geoPotholes = data.potholes || [];
+        document.getElementById("kpiTotal").textContent = st.total || 0;
+        document.getElementById("kpiP1").textContent = st.p1 || 0;
+        document.getElementById("kpiBandsSub").textContent = `P2: ${st.p2 || 0} · P3: ${st.p3 || 0}`;
+        document.getElementById("kpiKm").textContent = `${Number(st.km_mapped || 0).toFixed(2)} km`;
+        document.getElementById("kpiObsTotal").textContent = `${st.total_observations || 0} observations`;
+        document.getElementById("kpiMerged").textContent = st.duplicates_merged || 0;
+
+        const simTag = st.has_simulated ? `<span class="tag sim">SIMULATED GPS</span>` : "";
+        document.getElementById("summaryStrip").innerHTML = `
+          <span class="tag p1">P1 (&ge;70): ${st.p1 || 0}</span>
+          <span class="tag p2">P2 (45-69): ${st.p2 || 0}</span>
+          <span class="tag p3">P3 (&lt;45): ${st.p3 || 0}</span>
+          ${simTag}
+        `;
+        if (st.has_simulated && !activeJobId) setGpsBadge("simulated");
+        if (queueMode === "geo") renderTable();
+      }
+
+      function renderTable() {
+        const tbody = document.getElementById("rankBody");
+        if (queueMode === "job") {
+          if (!jobTracks.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:24px;">No confirmed tracks in active video yet...</td></tr>';
+            return;
+          }
+          tbody.innerHTML = jobTracks.map((r, i) => `
+            <tr>
+              <td>#${i + 1}</td>
+              <td><span class="tag ${r.band.toLowerCase()}">${r.band}</span></td>
+              <td><strong>${r.priority.toFixed(1)}</strong></td>
+              <td class="sev-${r.severity}">${r.severity}</td>
+              <td>${r.frames_seen}f</td>
+              <td>${r.max_area_pct.toFixed(1)}%</td>
+              <td>${r.first_time_s.toFixed(1)}s</td>
+            </tr>
+          `).join("");
+          return;
+        }
+
+        if (!geoPotholes.length) {
+          tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted);text-align:center;padding:24px;">No geo-referenced potholes yet.</td></tr>';
+          return;
+        }
+        const sorted = [...geoPotholes].sort((a, b) => {
+          const mul = sortAsc ? 1 : -1;
+          if (sortKey === "severity") {
+            const ord = { low: 0, medium: 1, high: 2 };
+            return mul * (ord[a.severity] - ord[b.severity]);
+          }
+          if (sortKey === "band") return mul * a.band.localeCompare(b.band);
+          if (sortKey === "obs") return mul * (a.obs_count - b.obs_count);
+          if (sortKey === "area") return mul * (a.max_area_pct - b.max_area_pct);
+          if (sortKey === "time") return mul * (a.last_seen - b.last_seen);
+          if (sortKey === "rank") return mul * (a.rank - b.rank);
+          return mul * (a.score - b.score);
+        });
+        tbody.innerHTML = sorted.map(r => `
+          <tr class="clickable" data-pid="${r.id}" title="Click to fly to pothole on 3D map">
+            <td>#${r.rank}</td>
+            <td><span class="tag ${r.band.toLowerCase()}">${r.band}</span></td>
+            <td><strong>${Number(r.score).toFixed(1)}</strong></td>
+            <td class="sev-${r.severity}">${r.severity}</td>
+            <td>${r.obs_count}</td>
+            <td>${Number(r.max_area_pct).toFixed(1)}%</td>
+            <td>${new Date(r.last_seen * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td>
+          </tr>
+        `).join("");
+        tbody.querySelectorAll("tr[data-pid]").forEach(tr => {
+          tr.addEventListener("click", () => {
+            if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+              mapFrame.contentWindow.PotholeMap.selectById(tr.dataset.pid);
+            }
+          });
+        });
+      }
+
+      document.querySelectorAll("th[data-sort]").forEach(th => {
+        th.addEventListener("click", () => {
+          const k = th.dataset.sort;
+          if (sortKey === k) sortAsc = !sortAsc;
+          else { sortKey = k; sortAsc = false; }
+          renderTable();
+        });
+      });
+
+      document.getElementById("btnQueueGeo").addEventListener("click", () => {
+        queueMode = "geo";
+        document.getElementById("btnQueueGeo").classList.add("active");
+        document.getElementById("btnQueueJob").classList.remove("active");
+        renderTable();
+      });
+      document.getElementById("btnQueueJob").addEventListener("click", () => {
+        queueMode = "job";
+        document.getElementById("btnQueueJob").classList.add("active");
+        document.getElementById("btnQueueGeo").classList.remove("active");
+        renderTable();
+      });
+
+      function currentParams(extra = {}) {
+        const p = detProfile.value;
+        const iouVal = p === "max" ? "0.60" : "0.55";
+        const useHybrid = (p === "hybrid" || p === "max") ? "true" : "false";
+        const useTile = (p === "hybrid" || p === "max") ? "true" : "false";
+        const modelMode = p === "poly" ? "poly" : "combined";
+        const base = {
+          preset: cameraPreset.value,
+          road_class: roadClass.value,
+          conf: confSlider.value,
+          iou: iouVal,
+          imgsz: imgszSelect.value || "960",
+          min_frames: minFramesSelect.value || "2",
+          hybrid: useHybrid,
+          horizon_tile: useTile,
+          model_mode: modelMode,
+          roi_top: document.getElementById("roiTop").value || "0.15",
+          camera_height_m: document.getElementById("camHeight").value || "1.2",
+          camera_pitch_deg: document.getElementById("camPitch").value || "12",
+          hfov_deg: document.getElementById("camHfov").value || "70",
+          merge_radius_m: document.getElementById("mergeRadius").value || "5.0",
+          privacy_blur: document.getElementById("privacyBlur").checked ? "true" : "false",
+          ...extra,
+        };
+        return new URLSearchParams(base).toString();
+      }
+
+      function stopWebcamGpsWatch() {
+        if (webcamGeoWatchId !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(webcamGeoWatchId);
+          webcamGeoWatchId = null;
+        }
+      }
+
+      function startWebcamBrowserGps(jobId) {
+        stopWebcamGpsWatch();
+        if (!navigator.geolocation) {
+          toast("Browser geolocation unavailable; running video without GPS.", "err");
+          return;
+        }
+        webcamGeoWatchId = navigator.geolocation.watchPosition(
+          async (pos) => {
+            const c = pos.coords;
+            await fetch(`/api/session/${encodeURIComponent(jobId)}/gps`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                lat: c.latitude,
+                lon: c.longitude,
+                acc: c.accuracy,
+                heading: c.heading,
+                speed: c.speed,
+                ts: (pos.timestamp || Date.now()) / 1000.0,
+                gps_mode: "real",
+              }),
+            }).catch(() => {});
+          },
+          (err) => { toast("Browser geolocation denied or timed out (" + err.message + ").", "err"); },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        );
+      }
+
+      function setRunningUI(jobId, label, gpsMode = "real") {
+        activeJobId = jobId;
+        btnStop.disabled = false;
+        statusDot.className = "dot live";
+        statusText.textContent = `Streaming: ${label}`;
+        sourceBadge.textContent = `Source: ${label}`;
+        outputSourceLabel.textContent = `Streaming AI output: ${label}`;
+        setGpsBadge(gpsMode);
+        placeholder.style.display = "none";
+        liveStream.style.display = "block";
+        liveStream.src = `/stream/${jobId}?t=${Date.now()}`;
+        ["dlCsv", "dlJson", "dlVideo"].forEach(id => document.getElementById(id).classList.add("disabled"));
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => pollStatus(jobId), 350);
+        pollStatus(jobId);
+      }
+
+      function updateDownloads(jobId, ready) {
+        const map = { dlCsv: "priority_report.csv", dlJson: "summary.json", dlVideo: "annotated.mp4" };
+        for (const [id, file] of Object.entries(map)) {
+          const el = document.getElementById(id);
+          if (ready) {
+            el.href = `/api/download/${jobId}/${file}`;
+            el.classList.remove("disabled");
+          } else {
+            el.classList.add("disabled");
+          }
+        }
+      }
+
+      async function pollStatus(jobId) {
+        if (jobId !== activeJobId) return;
+        try {
+          const res = await fetch(`/api/status/${jobId}`);
+          if (!res.ok) return;
+          const st = await res.json();
+          jobTracks = st.ranked || [];
+          const fpsTxt = `${st.fps.toFixed(1)} FPS`;
+          const msTxt = `${st.model_ms.toFixed(1)} ms`;
+          document.getElementById("kpiFps").textContent = fpsTxt;
+          document.getElementById("outFpsChip").textContent = fpsTxt;
+          document.getElementById("kpiMs").textContent = `${msTxt} model`;
+          document.getElementById("outMsChip").textContent = msTxt;
+          document.getElementById("kpiProcMs").textContent = `${st.model_ms.toFixed(0)} ms`;
+          document.getElementById("kpiSessionNew").textContent = `${st.unique_potholes} in active job`;
+          document.getElementById("kpiFiltered").textContent = `${st.filtered_oversized} oversized filtered`;
+          const tot = st.total_frames > 0 ? `/ ${st.total_frames}` : "(live)";
+          document.getElementById("kpiFrames").textContent = `${st.frames_processed} ${tot}`;
+          const pct = st.total_frames > 0 ? Math.min(100, Math.round((st.frames_processed / st.total_frames) * 100)) : 100;
+          progressBar.style.width = st.state === "running" && st.total_frames === 0 ? "100%" : `${pct}%`;
+          if (st.gps_mode) setGpsBadge(st.gps_mode);
+          jobMeta.textContent = `Job ${jobId} | ${st.label} | GPS fixes: ${st.gps_fixes || 0} (${st.geo_quality || "none"})`;
+
+          if (queueMode === "job") renderTable();
+
+          if (st.state !== "running") {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            stopWebcamGpsWatch();
+            btnStop.disabled = true;
+            statusDot.className = st.state === "error" ? "dot err" : "dot";
+            statusText.textContent = st.state === "error" ? `Error: ${st.error}` : `Finished (${st.unique_potholes} tracks)`;
+            if (st.state === "error") toast(st.error || "Processing error", "err");
+            updateDownloads(jobId, st.reports_ready);
+            refreshGeoSummary();
+          }
+        } catch {}
+      }
+
+      routeFileInput.addEventListener("change", async () => {
+        const f = routeFileInput.files[0];
+        if (!f) return;
+        try {
+          const text = await f.text();
+          const res = await fetch("/api/route-upload?gps_mode=real", {
+            method: "POST",
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+            body: text,
+          });
+          const data = await res.json();
+          if (!res.ok) { toast(data.error || "Failed to parse route file", "err"); return; }
+          stagedRouteId = data.route_id;
+          toast(`Loaded GNSS route: ${data.points_count} points from ${f.name}`, "ok");
+        } catch {
+          toast("Could not read route file.", "err");
+        }
+      });
+
+      async function uploadVideoFile(file) {
+        if (!file) return;
+        const okExt = /\.(mp4|avi|mov|mkv|webm|m4v)$/i.test(file.name) || (file.type && file.type.startsWith("video/"));
+        if (!okExt) {
+          toast(`Unsupported file "${file.name}". Please drop a video (.mp4, .avi, .mov, .mkv, .webm).`, "err");
+          return;
+        }
+        outputSourceLabel.textContent = `Uploading source: ${file.name}`;
+        statusDot.className = "dot busy";
+        statusText.textContent = `Uploading ${file.name}...`;
+        const extra = { filename: file.name };
+        let gpsMode = "real";
+        if (stagedRouteId) {
+          extra.route_id = stagedRouteId;
+        } else if (document.getElementById("chkSimOnVideo").checked) {
+          const pts = drawnRoutePts.length >= 2 ? drawnRoutePts : DEMO_CORRIDOR;
+          const rRes = await fetch("/api/route-upload?gps_mode=simulated", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ points: pts, gps_mode: "simulated" }),
+          });
+          if (rRes.ok) {
+            const rd = await rRes.json();
+            extra.route_id = rd.route_id;
+            gpsMode = "simulated";
+          }
+        }
+        const res = await fetch(`/api/upload?${currentParams(extra)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusDot.className = "dot err";
+          statusText.textContent = `Upload failed: ${data.error || res.statusText}`;
+          toast(data.error || "Upload failed", "err");
+          return;
+        }
+        setRunningUI(data.job_id, file.name, gpsMode);
+      }
+
+      async function startPresetSource(sourceKey, label) {
+        let bodyObj = {};
+        let gpsMode = "real";
+        if (sourceKey === "prototype") {
+          cameraPreset.value = "close";
+          document.getElementById("roiTop").value = "0";
+          confSlider.value = "0.22";
+          confVal.textContent = "0.22";
+          gpsMode = "simulated";
+          outputSourceLabel.textContent = `Starting simulated source: ${label}`;
+        } else if (sourceKey === "sample") {
+          cameraPreset.value = "dashcam";
+          document.getElementById("roiTop").value = "0.15";
+          if (document.getElementById("chkSampleSimRoute").checked) {
+            bodyObj.route_points = drawnRoutePts.length >= 2 ? drawnRoutePts.map(p => [p[0], p[1], null]) : DEMO_CORRIDOR.map(p => [p[0], p[1], null]);
+            bodyObj.gps_mode = "simulated";
+            bodyObj.sim_speed_mps = 10.0;
+            gpsMode = "simulated";
+          }
+          outputSourceLabel.textContent = `Starting road sample: ${label}`;
+        } else if (sourceKey === "webcam") {
+          cameraPreset.value = "close";
+          document.getElementById("roiTop").value = "0";
+          outputSourceLabel.textContent = "Starting backend OpenCV Camera #0";
+          const wMode = webcamGpsMode.value;
+          if (wMode === "simulate") {
+            const pts = drawnRoutePts.length >= 2 ? drawnRoutePts : DEMO_CORRIDOR;
+            bodyObj.route_points = pts.map(p => [p[0], p[1], null]);
+            bodyObj.gps_mode = "simulated";
+            bodyObj.sim_speed_mps = Number(document.getElementById("simSpeed").value || 8);
+            gpsMode = "simulated";
+          } else if (wMode === "static") {
+            bodyObj.static_lat = Number(document.getElementById("staticLat").value);
+            bodyObj.static_lon = Number(document.getElementById("staticLon").value);
+            bodyObj.gps_mode = "real";
+          }
+        }
+
+        const res = await fetch(`/api/start?${currentParams({ source: sourceKey })}`, {
+          method: "POST",
+          headers: Object.keys(bodyObj).length ? { "Content-Type": "application/json" } : {},
+          body: Object.keys(bodyObj).length ? JSON.stringify(bodyObj) : undefined,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          toast(data.error || "Failed to start source", "err");
+          statusDot.className = "dot err";
+          return;
+        }
+        setRunningUI(data.job_id, label, gpsMode);
+        if (sourceKey === "webcam" && webcamGpsMode.value === "browser") {
+          startWebcamBrowserGps(data.job_id);
+        }
+      }
+
+      // Drop zone click & keyboard support
+      dropZone.addEventListener("click", () => fileInput.click());
+      dropZone.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+      });
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files.length) uploadVideoFile(fileInput.files[0]);
+        fileInput.value = "";
+      });
+
+      // Whole-window Drag & Drop handlers
+      function hasFiles(e) {
+        return e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+      }
+      window.addEventListener("dragenter", e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        dragCounter += 1;
+        winDropOverlay.classList.add("active");
+        dropZone.classList.add("dragover");
+      });
+      window.addEventListener("dragover", e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      });
+      window.addEventListener("dragleave", e => {
+        if (!hasFiles(e)) return;
+        dragCounter = Math.max(0, dragCounter - 1);
+        if (dragCounter === 0) {
+          winDropOverlay.classList.remove("active");
+          dropZone.classList.remove("dragover");
+        }
+      });
+      window.addEventListener("drop", e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        dragCounter = 0;
+        winDropOverlay.classList.remove("active");
+        dropZone.classList.remove("dragover");
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) uploadVideoFile(f);
+      });
+
+      // Forward drags/drops initiated over the embedded 3D map iframe as well
+      mapFrame.addEventListener("load", () => {
+        try {
+          const fw = mapFrame.contentWindow;
+          fw.addEventListener("dragenter", e => { if (hasFiles(e)) { e.preventDefault(); winDropOverlay.classList.add("active"); } });
+          fw.addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); } });
+          fw.addEventListener("drop", e => {
+            if (!hasFiles(e)) return;
+            e.preventDefault();
+            dragCounter = 0;
+            winDropOverlay.classList.remove("active");
+            const f = e.dataTransfer.files && e.dataTransfer.files[0];
+            if (f) uploadVideoFile(f);
+          });
+        } catch {}
+      });
+
+      document.getElementById("btnSample").addEventListener("click", () => startPresetSource("sample", "sample_video.mp4"));
+      document.getElementById("btnProto").addEventListener("click", () => startPresetSource("prototype", "sim_corridor.mp4"));
+      document.getElementById("btnWebcam").addEventListener("click", () => startPresetSource("webcam", "Webcam #0"));
+      btnStop.addEventListener("click", async () => {
+        if (!activeJobId) return;
+        stopWebcamGpsWatch();
+        await fetch(`/api/stop/${activeJobId}`, { method: "POST" });
+        btnStop.disabled = true;
+      });
+
+      document.getElementById("btnResetDb").addEventListener("click", async () => {
+        if (!confirm("Delete ALL stored potholes, crops, and vehicle paths in data/geo/potholes.sqlite?")) return;
+        const res = await fetch("/api/potholes?confirm=true", { method: "DELETE" });
+        if (res.ok) {
+          toast("Geo database cleared.", "ok");
+          refreshGeoSummary();
+          if (mapFrame.contentWindow && mapFrame.contentWindow.PotholeMap) {
+            mapFrame.contentWindow.PotholeMap.refreshNow();
+          }
+        }
+      });
+
+      // QR Modal
+      const qrModal = document.getElementById("qrModal");
+      async function openQrModal() {
+        try {
+          const res = await fetch("/api/connect-info");
+          const ci = await res.json();
+          const url = ci.primary_mobile_url;
+          document.getElementById("qrUrlInput").value = url;
+          document.getElementById("qrImg").src = `/api/qr.svg?url=${encodeURIComponent(url)}&t=${Date.now()}`;
+          document.getElementById("qrHint").textContent = ci.https_enabled
+            ? "HTTPS active with auto self-signed LAN certificate. On first phone visit, tap Advanced -> Proceed to accept."
+            : "Note: HTTP server mode. For remote phone camera & GPS, start app.py with --host 0.0.0.0 --https (or use a cloudflared/ngrok tunnel).";
+          qrModal.classList.add("open");
+        } catch {
+          toast("Cannot reach /api/connect-info", "err");
+        }
+      }
+      document.getElementById("btnConnectPhone").addEventListener("click", openQrModal);
+      document.getElementById("btnShowQr").addEventListener("click", openQrModal);
+      document.getElementById("btnCloseQr").addEventListener("click", () => qrModal.classList.remove("open"));
+      qrModal.addEventListener("click", e => { if (e.target === qrModal) qrModal.classList.remove("open"); });
+      document.addEventListener("keydown", e => { if (e.key === "Escape") qrModal.classList.remove("open"); });
+      document.getElementById("btnCopyQrUrl").addEventListener("click", async () => {
+        const val = document.getElementById("qrUrlInput").value;
+        try { await navigator.clipboard.writeText(val); toast("Copied mobile URL", "ok"); } catch {}
+      });
+
+      loadSystemInfo();
+      refreshGeoSummary();
+      refreshSessions();
+      setInterval(() => {
+        if (!document.hidden) {
+          refreshSessions();
+          if (!activeJobId) refreshGeoSummary();
+        }
+      }, 2500);
+    })();
+  </script>
+</body>
+</html>

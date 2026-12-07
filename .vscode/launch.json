@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "0 Check GPU", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/check_gpu.py", "console": "integratedTerminal" },
+    { "name": "1 Prepare dataset", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/prepare_dataset.py", "console": "integratedTerminal" },
+    { "name": "2 Depth analysis", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/depth_analysis.py", "console": "integratedTerminal" },
+    { "name": "3 Severity dataset", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/make_severity_dataset.py", "console": "integratedTerminal" },
+    { "name": "3b Train severity classifier", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/train_severity.py", "console": "integratedTerminal" },
+    { "name": "4 Train segmentation (RTX 2050/3050)", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/train.py", "args": ["--batch", "8", "--epochs", "100"], "console": "integratedTerminal" },
+    { "name": "5 Evaluate (test session)", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/evaluate.py", "console": "integratedTerminal" },
+    { "name": "6 Run on video", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/infer_video.py", "args": ["--source", "videos/sample_video.mp4", "--roi-top", "0.35", "--name", "demo"], "console": "integratedTerminal" },
+    { "name": "6 Run on webcam", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/src/infer_video.py", "args": ["--source", "0", "--name", "webcam"], "console": "integratedTerminal" }
+  ]
+}

@@ -1,0 +1,12 @@
+# Install PyTorch with CUDA FIRST (see README step 3), then:  pip install -r requirements.txt
+ultralytics>=8.4.0
+lap>=0.5.12
+opencv-python>=4.9
+numpy
+pandas
+matplotlib
+pyyaml
+tqdm
+pydeck==0.9.3
+qrcode==8.2
+cryptography>=44.0

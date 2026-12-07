@@ -1,0 +1,12 @@
+# BoT-SORT with optical-flow camera-motion compensation tuned for pothole dashcam & phone video
+tracker_type: botsort
+track_high_thresh: 0.14
+track_low_thresh: 0.04
+new_track_thresh: 0.14
+track_buffer: 60
+match_thresh: 0.85
+fuse_score: True
+gmc_method: sparseOptFlow
+proximity_thresh: 0.35
+appearance_thresh: 0.25
+with_reid: False

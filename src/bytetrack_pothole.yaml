@@ -1,0 +1,8 @@
+# ByteTrack tuned for low-confidence and fast-moving pothole segments
+tracker_type: bytetrack
+track_high_thresh: 0.14
+track_low_thresh: 0.04
+new_track_thresh: 0.14
+track_buffer: 60
+match_thresh: 0.85
+fuse_score: True

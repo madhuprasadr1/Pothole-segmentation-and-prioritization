@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>3D Pothole Map — Live Repair Prioritization</title>
+  <style>
+    :root {
+      --bg: #080d16;
+      --panel: rgba(15, 23, 38, 0.92);
+      --panel-solid: #111a2b;
+      --border: #25344d;
+      --text: #eef2f7;
+      --muted: #93a4bd;
+      --accent: #3b82f6;
+      --p1: #ef4444;
+      --p2: #f59e0b;
+      --p3: #22c55e;
+      --sim: #c084fc;
+    }
+    body.theme-light {
+      --bg: #eef2f7;
+      --panel: rgba(255, 255, 255, 0.94);
+      --panel-solid: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+    }
+    body.theme-light .band-P1 { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
+    body.theme-light .band-P2 { color: #b45309; background: #fef3c7; border-color: #fcd34d; }
+    body.theme-light .band-P3 { color: #15803d; background: #dcfce7; border-color: #86efac; }
+    body.theme-light .chip.sim { color: #6d28d9; background: #f3e8ff; border-color: #d8b4fe; }
+    body.theme-light #mapWrap {
+      background-image:
+        linear-gradient(rgba(37, 99, 235, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(37, 99, 235, 0.06) 1px, transparent 1px);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    #mapWrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg);
+      background-image:
+        linear-gradient(rgba(59, 130, 246, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(59, 130, 246, 0.06) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+    #deck-container { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .mapboxgl-missing-css, .maplibregl-missing-css { display: none !important; }
+    .hud-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      font-size: 0.78rem;
+    }
+    .toolbar label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+    .toolbar select, .toolbar button, .toolbar input[type="range"] {
+      background: var(--panel-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+    .toolbar button { font-weight: 600; }
+    .toolbar button:hover { border-color: var(--accent); }
+    .toolbar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.73rem;
+      border: 1px solid var(--border);
+      background: var(--panel-solid);
+    }
+    .chip.sim { color: #e9d5ff; background: rgba(168, 85, 247, 0.24); border-color: rgba(192, 132, 252, 0.6); }
+    .hud-layers {
+      position: absolute;
+      bottom: 14px;
+      left: 12px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.75rem;
+      max-width: calc(100% - 320px);
+    }
+    .hud-layers label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    #tooltip {
+      position: absolute;
+      z-index: 40;
+      pointer-events: none;
+      display: none;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.76rem;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+      max-width: 240px;
+    }
+    #detailCard {
+      position: absolute;
+      right: 12px;
+      bottom: 14px;
+      z-index: 30;
+      width: 295px;
+      max-width: calc(100% - 24px);
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: none;
+      font-size: 0.8rem;
+    }
+    #detailCard.open { display: block; }
+    .dc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .dc-close { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 6px; cursor: pointer; padding: 2px 7px; font-weight: 700; }
+    .dc-crop {
+      width: 100%;
+      max-height: 150px;
+      object-fit: cover;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #060a10;
+      margin-bottom: 8px;
+      display: none;
+    }
+    .dc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-bottom: 10px; font-size: 0.76rem; }
+    .dc-grid span.lbl { color: var(--muted); display: block; font-size: 0.69rem; text-transform: uppercase; }
+    .dc-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .dc-actions button, .dc-actions a {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      background: var(--panel-solid);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dc-actions button:hover, .dc-actions a:hover { border-color: var(--accent); }
+    .band-pill { padding: 2px 8px; border-radius: 6px; font-weight: 700; font-size: 0.74rem; }
+    .band-P1 { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }
+    .band-P2 { background: rgba(245, 158, 11, 0.22); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.5); }
+    .band-P3 { background: rgba(34, 197, 94, 0.22); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); }
+    #emptyBanner {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 15;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 22px;
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    #pickHint {
+      position: absolute;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      background: rgba(59, 130, 246, 0.92);
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      display: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+  </style>
+</head>
+<body>
+  <div id="mapWrap">
+    <div id="deck-container"></div>
+
+    <div class="hud-top">
+      <div class="toolbar" id="filterBar">
+        <span class="chip" id="mapStatsChip">0 potholes &bull; rev 0</span>
+        <span class="chip sim" id="simGpsChip" style="display:none;">SIMULATED GPS</span>
+        <label><input type="checkbox" class="bandChk" value="P1" checked /> <span class="legend-dot" style="background:var(--p1)"></span>P1</label>
+        <label><input type="checkbox" class="bandChk" value="P2" checked /> <span class="legend-dot" style="background:var(--p2)"></span>P2</label>
+        <label><input type="checkbox" class="bandChk" value="P3" checked /> <span class="legend-dot" style="background:var(--p3)"></span>P3</label>
+        <label title="Minimum mean detection confidence">
+          Conf&ge;<span id="minConfVal">0.00</span>
+          <input type="range" id="minConfSlider" min="0" max="0.9" step="0.05" value="0" style="width:74px;" />
+        </label>
+        <select id="windowSel" title="Time window">
+          <option value="all" selected>All time</option>
+          <option value="live">Live (5 min)</option>
+          <option value="1h">Last 1 h</option>
+          <option value="24h">Last 24 h</option>
+        </select>
+        <select id="densitySel" title="Density layer">
+          <option value="none" selected>Density: Off</option>
+          <option value="heatmap">Density: Heatmap</option>
+          <option value="hexagon">Density: Hexagons 3D</option>
+        </select>
+      </div>
+
+      <div class="toolbar" id="cameraBar">
+        <button id="btnFollow" type="button" title="Follow live vehicle">Follow vehicle</button>
+        <button id="btnPresetTop" type="button">Top</button>
+        <button id="btnPreset3d" class="active" type="button">3D</button>
+        <button id="btnPresetStreet" type="button">Street</button>
+        <button id="btnFitAll" type="button">Fit All</button>
+        <select id="themeSel" title="Basemap theme">
+          <option value="dark" selected>Dark Map</option>
+          <option value="light">Light Map</option>
+          <option value="satellite" id="optSatellite" disabled>Satellite (Mapbox key)</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="pickHint">Click on the map to place point</div>
+
+    <div class="hud-layers" id="layerBar">
+      <strong style="color:var(--muted);">Layers:</strong>
+      <label><input type="checkbox" class="layerChk" value="columns" checked /> 3D Columns</label>
+      <label><input type="checkbox" class="layerChk" value="pulse" checked /> Live Pulse (10s)</label>
+      <label><input type="checkbox" class="layerChk" value="paths" checked /> Vehicle Path</label>
+      <label><input type="checkbox" class="layerChk" value="vehicle" checked /> Vehicle Icon</label>
+      <label><input type="checkbox" class="layerChk" value="labels" checked /> P1 Labels</label>
+    </div>
+
+    <div id="emptyBanner">Waiting for geo-referenced detections &mdash; point a phone camera (<a href="/mobile" style="color:#60a5fa;">/mobile</a>), webcam, or start a simulated corridor drive.</div>
+    <div id="tooltip"></div>
+
+    <div id="detailCard" role="dialog" aria-label="Pothole details">
+      <div class="dc-head">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="band-pill" id="dcBand">P1</span>
+          <strong id="dcTitle">Score 0.0</strong>
+          <span class="chip sim" id="dcSim" style="display:none;">SIMULATED GPS</span>
+        </div>
+        <button class="dc-close" id="dcClose" type="button" aria-label="Close details">&times;</button>
+      </div>
+      <img class="dc-crop" id="dcCrop" alt="Best detected pothole crop" />
+      <div class="dc-grid" id="dcGrid"></div>
+      <div class="dc-actions">
+        <button type="button" id="dcCopy">Copy coords</button>
+        <a id="dcGmaps" href="#" target="_blank" rel="noopener">Open in Google Maps</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/vendor/deck-bundle.js"></script>
+  <script>
+    (function () {
+      const container = document.getElementById("deck-container");
+      const tooltipEl = document.getElementById("tooltip");
+      const detailCard = document.getElementById("detailCard");
+      const emptyBanner = document.getElementById("emptyBanner");
+      const mapStatsChip = document.getElementById("mapStatsChip");
+      const simGpsChip = document.getElementById("simGpsChip");
+      const minConfSlider = document.getElementById("minConfSlider");
+      const minConfVal = document.getElementById("minConfVal");
+      const windowSel = document.getElementById("windowSel");
+      const densitySel = document.getElementById("densitySel");
+      const themeSel = document.getElementById("themeSel");
+      const btnFollow = document.getElementById("btnFollow");
+      const pickHint = document.getElementById("pickHint");
+
+      let deckInstance = null;
+      let lastRev = -1;
+      let lastPayload = null;
+      let baseLayers = [];
+      let currentViewState = { latitude: 12.9716, longitude: 77.5946, zoom: 15.5, pitch: 55, bearing: 0 };
+      let userMovedCamera = false;
+      let didAutoCenter = false;
+      let followVehicle = false;
+      let selectedPothole = null;
+      let pollHandle = null;
+      let pulseHandle = null;
+      let pickMode = null; // null | "point" | "route"
+      let routePreviewPts = [];
+
+      function getSelectedBands() {
+        const checked = Array.from(document.querySelectorAll(".bandChk:checked")).map(c => c.value);
+        return checked.length ? checked.join(",") : "NONE";
+      }
+
+      function getEnabledLayers() {
+        const ls = Array.from(document.querySelectorAll(".layerChk:checked")).map(c => c.value);
+        if (densitySel.value !== "none") ls.push("density");
+        return ls.join(",");
+      }
+
+      function buildQuery(force) {
+        const params = new URLSearchParams({
+          rev: String(force ? -1 : lastRev),
+          bands: getSelectedBands(),
+          min_conf: minConfSlider.value,
+          window: windowSel.value,
+          theme: themeSel.value,
+          density: densitySel.value,
+          layers: getEnabledLayers(),
+        });
+        return params.toString();
+      }
+
+      function flyToView(target) {
+        if (!deckInstance) return;
+        const nextVs = {
+          ...currentViewState,
+          ...target,
+          transitionDuration: 700,
+          transitionInterpolator: { "@@type": "FlyToInterpolator" },
+        };
+        currentViewState = { ...currentViewState, ...target };
+        try {
+          window.updateDeck({ initialViewState: nextVs }, deckInstance);
+        } catch (err) {
+          deckInstance.setProps({ initialViewState: nextVs });
+        }
+      }
+
+      function setPitchPreset(preset) {
+        document.querySelectorAll("#cameraBar button[id^='btnPreset']").forEach(b => b.classList.remove("active"));
+        if (preset === "top") {
+          document.getElementById("btnPresetTop").classList.add("active");
+          flyToView({ pitch: 0, bearing: 0 });
+        } else if (preset === "street") {
+          document.getElementById("btnPresetStreet").classList.add("active");
+          const brng = (lastPayload && lastPayload.latest_vehicle && lastPayload.latest_vehicle.heading_deg) || currentViewState.bearing || 0;
+          flyToView({ pitch: 72, bearing: brng, zoom: Math.max(currentViewState.zoom, 17.5) });
+        } else {
+          document.getElementById("btnPreset3d").classList.add("active");
+          flyToView({ pitch: 55, bearing: -15 });
+        }
+      }
+
+      function fmtTs(ts) {
+        if (!ts) return "-";
+        try {
+          return new Date(Number(ts) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        } catch { return "-"; }
+      }
+
+      function showDetails(p) {
+        if (!p || !p.id) return;
+        selectedPothole = p;
+        const bandEl = document.getElementById("dcBand");
+        bandEl.textContent = p.band;
+        bandEl.className = `band-pill band-${p.band}`;
+        document.getElementById("dcTitle").textContent = `Score ${Number(p.score).toFixed(1)} (${p.severity})`;
+        document.getElementById("dcSim").style.display = p.gps_mode === "simulated" ? "inline-flex" : "none";
+
+        const cropEl = document.getElementById("dcCrop");
+        if (p.crop_url) {
+          cropEl.src = `${p.crop_url}?t=${Math.floor(Date.now() / 1000)}`;
+          cropEl.style.display = "block";
+        } else {
+          cropEl.style.display = "none";
+        }
+
+        document.getElementById("dcGrid").innerHTML = `
+          <div><span class="lbl">ID</span>${String(p.id).slice(0, 8)}</div>
+          <div><span class="lbl">Observations</span>${p.obs_count} (${p.dedup_merges || 0} merged)</div>
+          <div><span class="lbl">First Seen</span>${fmtTs(p.first_seen)}</div>
+          <div><span class="lbl">Last Seen</span>${fmtTs(p.last_seen)}</div>
+          <div><span class="lbl">Geo Quality</span>${p.geo_quality} (&plusmn;${p.acc_m}m)</div>
+          <div><span class="lbl">Area / Conf</span>${p.max_area_pct}% / ${(p.mean_conf * 100).toFixed(0)}%</div>
+        `;
+        document.getElementById("dcGmaps").href = `https://www.google.com/maps?q=${p.lat},${p.lon}`;
+        document.getElementById("dcCopy").onclick = async () => {
+          const txt = `${p.lat}, ${p.lon}`;
+          try { await navigator.clipboard.writeText(txt); } catch {}
+          document.getElementById("dcCopy").textContent = "Copied!";
+          setTimeout(() => { document.getElementById("dcCopy").textContent = "Copy coords"; }, 1200);
+        };
+        detailCard.classList.add("open");
+      }
+
+      function onDeckEvent(eventName, info) {
+        if (eventName === "deck-view-state-change-event" && info) {
+          currentViewState = {
+            latitude: info.latitude,
+            longitude: info.longitude,
+            zoom: info.zoom,
+            pitch: info.pitch,
+            bearing: info.bearing,
+          };
+          userMovedCamera = true;
+        } else if (eventName === "deck-hover-event") {
+          if (info && info.object && info.object.band) {
+            const p = info.object;
+            tooltipEl.style.display = "block";
+            tooltipEl.style.left = `${Math.min(window.innerWidth - 250, (info.x || 0) + 12)}px`;
+            tooltipEl.style.top = `${Math.min(window.innerHeight - 110, (info.y || 0) + 12)}px`;
+            tooltipEl.innerHTML = `<strong>${p.band} &bull; Score ${Number(p.score).toFixed(1)}</strong><br/>Sev: ${p.severity} &bull; Obs: ${p.obs_count}<br/>Geo: ${p.geo_quality} (${p.gps_mode})`;
+          } else {
+            tooltipEl.style.display = "none";
+          }
+        } else if (eventName === "deck-click-event" && info) {
+          if (pickMode && Array.isArray(info.coordinate)) {
+            const [lon, lat] = info.coordinate;
+            if (pickMode === "route") routePreviewPts.push([lon, lat]);
+            window.parent.postMessage({ type: "map-pick", mode: pickMode, lat, lon }, "*");
+            applyLayerPatch(baseLayers, lastPayload && lastPayload.deck && lastPayload.deck.mapStyle);
+            return;
+          }
+          if (info.object && info.object.band) {
+            showDetails(info.object);
+            window.parent.postMessage({ type: "pothole-selected", id: info.object.id }, "*");
+          }
+        }
+      }
+
+      function computeClientLayers(layersSpec, pulsePhase) {
+        const layers = (layersSpec || []).map(l => {
+          if (l.id === "potholes-pulse") {
+            const scale = 0.75 + 0.85 * (0.5 + 0.5 * Math.sin(pulsePhase));
+            return { ...l, radiusScale: scale };
+          }
+          if (l.id === "potholes-labels") {
+            return { ...l, visible: (currentViewState.zoom || 15) >= 14.0 };
+          }
+          return l;
+        });
+
+        if (routePreviewPts.length >= 1) {
+          layers.push({
+            "@@type": "ScatterplotLayer",
+            id: "route-draft-pts",
+            data: routePreviewPts.map(pt => ({ pos: pt })),
+            getPosition: "@@=pos",
+            getRadius: 5,
+            radiusUnits: "meters",
+            radiusMinPixels: 5,
+            getFillColor: [192, 132, 252, 235],
+          });
+          if (routePreviewPts.length >= 2) {
+            layers.push({
+              "@@type": "PathLayer",
+              id: "route-draft-line",
+              data: [{ path: routePreviewPts }],
+              getPath: "@@=path",
+              getColor: [192, 132, 252, 220],
+              widthMinPixels: 3,
+            });
+          }
+        }
+        return layers;
+      }
+
+      function applyLayerPatch(layersSpec, mapStyle) {
+        if (!deckInstance) return;
+        const patch = { layers: computeClientLayers(layersSpec, Date.now() / 220.0) };
+        if (mapStyle) patch.mapStyle = mapStyle;
+        // CRITICAL: Never pass initialViewState on data updates so camera is preserved
+        window.updateDeck(patch, deckInstance);
+      }
+
+      function renderInitialOrUpdate(data) {
+        lastRev = data.rev;
+        lastPayload = data;
+        baseLayers = (data.deck && data.deck.layers) || [];
+
+        const satOpt = document.getElementById("optSatellite");
+        satOpt.disabled = !data.has_mapbox;
+
+        const st = data.stats || {};
+        mapStatsChip.textContent = `${data.filtered_count} shown (${st.total || 0} total) · rev ${data.rev}`;
+        simGpsChip.style.display = st.has_simulated ? "inline-flex" : "none";
+        emptyBanner.style.display = (data.filtered_count === 0 && !data.latest_vehicle) ? "block" : "none";
+
+        if (!deckInstance) {
+          const initialDeck = { ...data.deck, layers: computeClientLayers(baseLayers, 0) };
+          if (initialDeck.initialViewState) {
+            currentViewState = {
+              latitude: initialDeck.initialViewState.latitude,
+              longitude: initialDeck.initialViewState.longitude,
+              zoom: initialDeck.initialViewState.zoom,
+              pitch: initialDeck.initialViewState.pitch || 55,
+              bearing: initialDeck.initialViewState.bearing || 0,
+            };
+          }
+          didAutoCenter = (data.filtered_count > 0 || Boolean(data.latest_vehicle));
+          deckInstance = window.createDeck({
+            container,
+            jsonInput: initialDeck,
+            tooltip: false,
+            handleEvent: onDeckEvent,
+            showError: false,
+          });
+          window.__potholeDeck = deckInstance;
+        } else {
+          applyLayerPatch(baseLayers, data.deck.mapStyle);
+          if (!didAutoCenter && !userMovedCamera && (data.filtered_count > 0 || data.latest_vehicle) && !followVehicle && data.bounds_view_state) {
+            didAutoCenter = true;
+            flyToView(data.bounds_view_state);
+          }
+          if (followVehicle && data.latest_vehicle) {
+            flyToView({
+              latitude: data.latest_vehicle.lat,
+              longitude: data.latest_vehicle.lon,
+              bearing: data.latest_vehicle.heading_deg || currentViewState.bearing || 0,
+              zoom: Math.max(currentViewState.zoom, 17.0),
+            });
+          }
+        }
+        window.parent.postMessage({ type: "map-state", payload: { rev: data.rev, stats: data.stats, filtered_count: data.filtered_count, potholes: data.potholes } }, "*");
+      }
+
+      async function pollState(force = false) {
+        if (document.hidden && !force) return;
+        try {
+          const res = await fetch(`/api/map/state?${buildQuery(force)}`);
+          if (res.status === 204) return;
+          if (!res.ok) return;
+          const data = await res.json();
+          renderInitialOrUpdate(data);
+        } catch {
+          // ignore transient offline poll error
+        }
+      }
+
+      minConfSlider.addEventListener("input", () => {
+        minConfVal.textContent = Number(minConfSlider.value).toFixed(2);
+        const initTheme = new URLSearchParams(window.location.search).get("theme");
+      if (initTheme === "light" || initTheme === "dark" || initTheme === "satellite") {
+        themeSel.value = initTheme;
+        document.body.classList.toggle("theme-light", initTheme === "light");
+      }
+
+      pollState(true);
+      });
+      [windowSel, densitySel].forEach(el => el.addEventListener("change", () => pollState(true)));
+      themeSel.addEventListener("change", () => {
+        document.body.classList.toggle("theme-light", themeSel.value === "light");
+        const initTheme = new URLSearchParams(window.location.search).get("theme");
+      if (initTheme === "light" || initTheme === "dark" || initTheme === "satellite") {
+        themeSel.value = initTheme;
+        document.body.classList.toggle("theme-light", initTheme === "light");
+      }
+
+      pollState(true);
+      });
+      document.querySelectorAll(".bandChk, .layerChk").forEach(chk => chk.addEventListener("change", () => pollState(true)));
+
+      btnFollow.addEventListener("click", () => {
+        followVehicle = !followVehicle;
+        btnFollow.classList.toggle("active", followVehicle);
+        if (followVehicle && lastPayload && lastPayload.latest_vehicle) {
+          flyToView({
+            latitude: lastPayload.latest_vehicle.lat,
+            longitude: lastPayload.latest_vehicle.lon,
+            bearing: lastPayload.latest_vehicle.heading_deg || 0,
+            zoom: Math.max(currentViewState.zoom, 17.0),
+          });
+        }
+      });
+      document.getElementById("btnPresetTop").addEventListener("click", () => setPitchPreset("top"));
+      document.getElementById("btnPreset3d").addEventListener("click", () => setPitchPreset("3d"));
+      document.getElementById("btnPresetStreet").addEventListener("click", () => setPitchPreset("street"));
+      document.getElementById("btnFitAll").addEventListener("click", () => {
+        if (lastPayload && lastPayload.bounds_view_state) {
+          flyToView({ ...lastPayload.bounds_view_state, pitch: currentViewState.pitch });
+        }
+      });
+      document.getElementById("dcClose").addEventListener("click", () => detailCard.classList.remove("open"));
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) pollState(false);
+      });
+
+      // Public controller API (shared with dashboard iframe & Playwright tests)
+      window.PotholeMap = {
+        flyTo(lat, lon, zoom = 18.0, pitch = 58) {
+          followVehicle = false;
+          btnFollow.classList.remove("active");
+          flyToView({ latitude: Number(lat), longitude: Number(lon), zoom: Number(zoom), pitch: Number(pitch) });
+          if (lastPayload && Array.isArray(lastPayload.potholes)) {
+            const match = lastPayload.potholes.find(p => Math.abs(p.lat - lat) < 1e-5 && Math.abs(p.lon - lon) < 1e-5);
+            if (match) showDetails(match);
+          }
+        },
+        selectById(id) {
+          if (!lastPayload || !Array.isArray(lastPayload.potholes)) return;
+          const p = lastPayload.potholes.find(x => x.id === id);
+          if (p) {
+            flyToView({ latitude: p.lat, longitude: p.lon, zoom: 18.2, pitch: 58 });
+            showDetails(p);
+          }
+        },
+        setTheme(t) {
+          themeSel.value = t;
+          document.body.classList.toggle("theme-light", t === "light");
+          const initTheme = new URLSearchParams(window.location.search).get("theme");
+      if (initTheme === "light" || initTheme === "dark" || initTheme === "satellite") {
+        themeSel.value = initTheme;
+        document.body.classList.toggle("theme-light", initTheme === "light");
+      }
+
+      pollState(true);
+        },
+        setPickMode(mode, existingRoute = null) {
+          pickMode = mode;
+          if (Array.isArray(existingRoute)) routePreviewPts = existingRoute;
+          else if (!mode) routePreviewPts = [];
+          pickHint.style.display = mode ? "block" : "none";
+          pickHint.textContent = mode === "route" ? "Click map points to draw simulated route" : "Click map to set start point";
+          applyLayerPatch(baseLayers, lastPayload && lastPayload.deck && lastPayload.deck.mapStyle);
+        },
+        getViewState() { return { ...currentViewState }; },
+        getLastRev() { return lastRev; },
+        refreshNow() { return pollState(true); },
+      };
+
+      // Pulse ring animator (~8 Hz, skips work when tab hidden or no recent rings)
+      pulseHandle = setInterval(() => {
+        if (document.hidden || !deckInstance) return;
+        if (baseLayers.some(l => l.id === "potholes-pulse")) {
+          applyLayerPatch(baseLayers, null);
+        }
+      }, 130);
+
+      const initTheme = new URLSearchParams(window.location.search).get("theme");
+      if (initTheme === "light" || initTheme === "dark" || initTheme === "satellite") {
+        themeSel.value = initTheme;
+        document.body.classList.toggle("theme-light", initTheme === "light");
+      }
+
+      pollState(true);
+      pollHandle = setInterval(() => pollState(false), 1000);
+    })();
+  </script>
+</body>
+</html>
