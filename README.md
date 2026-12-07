@@ -88,8 +88,12 @@ launch_app.bat --host 0.0.0.0 --port 8000 --https
 
 
 
+https://github.com/user-attachments/assets/ff84d52f-0529-47b0-8b78-6fd84b18b0e3
 
-*Additional verified captures:* [3D Pydeck Columns (`map_3d_columns.png`)](docs/img/map_3d_columns.png) | [Phone HTTPS Capture (`mobile_capture.png`)](docs/img/mobile_capture.png) | [Printable Work-Order Report (`work_order_report.png`)](docs/img/work_order_report.png)
+
+
+
+
 
 #### Input Sources & Detection Modes
 1. **Phone Camera (`/mobile`):** Click **Connect Phone (QR)** on the desktop dashboard (`/`), scan the QR code, accept the self-signed SAN certificate (`data/certs/`) once, and tap **START SCAN**. Streams rear-camera frames (`800 px` wide JPEG `q=0.7`, `5–8 fps`, throttling to `2 fps` on low battery) with high-accuracy GPS (`watchPosition`), Wake Lock, and `inFlight` drop-frame guard.
